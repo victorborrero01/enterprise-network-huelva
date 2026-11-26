@@ -1,0 +1,565 @@
+\documentclass[11pt,a4paper]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\IfFileExists{lmodern.sty}{\usepackage{lmodern}}{}
+\usepackage[english]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ---------- colours and helpers ----------
+\definecolor{dred}{RGB}{176,16,16}
+\definecolor{ok}{RGB}{46,125,50}
+\definecolor{part}{RGB}{204,102,0}
+\definecolor{lim}{RGB}{90,90,90}
+\definecolor{fut}{RGB}{30,90,160}
+
+\newcommand{\badge}[2]{\colorbox{#1}{\textcolor{white}{\textbf{\scriptsize\,#2\,}}}}
+\newcommand{\stok}{\badge{ok}{VERIFIED}}
+\newcommand{\stpart}{\badge{part}{PARTIAL}}
+\newcommand{\stlim}{\badge{lim}{PT LIMITATION}}
+\newcommand{\stfut}{\badge{fut}{FUTURE WORK}}
+
+\titleformat{\chapter}{\Large\bfseries\color{dred}}{\thechapter.}{0.6em}{}
+\titleformat{\section}{\large\bfseries\color{dred}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{dred}}{\thesubsection}{0.6em}{}
+\titlespacing*{\chapter}{0pt}{-10pt}{18pt}
+
+\captionsetup{font=small}
+\captionsetup[subfigure]{font=footnotesize,skip=3pt}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,
+  frame=single,rulecolor=\color{black!25},xleftmargin=2pt,xrightmargin=2pt,
+  aboveskip=6pt,belowskip=6pt,showstringspaces=false}
+
+% bare evidence image: looks for the PNG next to main.tex, then one level up (report/ layout);
+% shows a placeholder box with the expected path if it is not found
+\newcommand{\evimg}[2][0.9]{%
+  \IfFileExists{#2}{\includegraphics[width=#1\linewidth]{#2}}{%
+  \IfFileExists{../#2}{\includegraphics[width=#1\linewidth]{../#2}}{%
+    \fbox{\parbox{0.9\linewidth}{\centering\small\texttt{missing: #2}}}}}}
+% floating evidence figure
+\newcommand{\evidence}[4][0.9]{%
+  \begin{figure}[H]\centering
+  \evimg[#1]{#2}
+  \caption{#3}\label{#4}
+  \end{figure}}
+
+\hypersetup{pdftitle={Network Design and Implementation Report --- TechHuelva S.L.},pdfauthor={Víctor Borrero}}
+
+\begin{document}
+
+% ---------- cover ----------
+\begin{titlepage}
+\vspace*{3cm}
+{\Huge\color{dred} Network Design and\\[4pt] Implementation Report}\\[14pt]
+{\Large\bfseries Multi-Site Enterprise Network for TechHuelva S.L.}\\[6pt]
+{\large Simulated in Cisco Packet Tracer 9.0}
+
+\vspace{2.5cm}
+\noindent\rule{\linewidth}{0.8pt}
+\begin{center}
+\textbf{Author:} Víctor Borrero\\[6pt]
+\textbf{Date:} November 2026\\[6pt]
+\textbf{Version:} 1.0\\[6pt]
+\textbf{Classification:} Confidential
+\end{center}
+\noindent\rule{\linewidth}{0.8pt}
+
+\vspace{1.5cm}
+\begin{center}\small
+This report was produced in a simulated laboratory environment for educational\\
+purposes only. All devices are virtual and no real systems or production data\\
+were involved.
+\end{center}
+\vfill
+\begin{center}\small Víctor Borrero · victorba0201@gmail.com · Huelva, Spain\end{center}
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+% ---------- 1 ----------
+\chapter{Executive Summary}
+This report documents the design, implementation and verification of a multi-site enterprise network for a fictional company, TechHuelva S.L., built in Cisco Packet Tracer. The company has a headquarters in Huelva that hosts the corporate servers and the network core, and a branch office in Sevilla with direct access to central resources. Traffic between sites is protected by an IPsec VPN.
+
+The project covers two phases. Phase~1 builds the headquarters and branch LANs: departmental VLANs, EtherChannel uplinks, Rapid PVST+, HSRP, inter-VLAN routing on a layer~3 switch and multi-area OSPF. Phase~2 adds the secure WAN and security controls: an IPsec site-to-site tunnel, NAT/PAT, ACL-based segmentation with a DMZ, QoS on the WAN link and centralised logging.
+
+Every configured feature was checked with \texttt{show} commands and connectivity tests, and the key results are backed by evidence captures. Where Packet Tracer could not reproduce production behaviour (LACP negotiation, SNMP monitoring), the limitation is documented in Chapter~5 together with the production equivalent, instead of being presented as a verified result.
+
+% ---------- 2 ----------
+\chapter{Scope and Methodology}
+\section{Lab Environment}
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}p{4.2cm}p{9.5cm}@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value}\\
+\midrule
+Simulator & Cisco Packet Tracer 9.0\\
+Border routers & R-HUE, R-SEV: Cisco 1941 (IOS 15.1(4)M4, \texttt{securityk9} evaluation licence)\\
+Core switch & SW-CORE: Catalyst 3650-24PS (layer 3)\\
+Distribution / access & SW-DIST1, SW-DIST2, SW-ACC1, SW-ACC2, SW-DMZ, SW-SEV, SW-INTERNET: Catalyst 2960-24TT\\
+Servers & SRV-MON (Syslog/SNMP), SRV-WEB (DMZ), SRV-INTERNET (simulated Internet)\\
+End devices & PC-IT, PC-RRHH, PC-SERV (headquarters); PC-VEN, PC-ADM (branch)\\
+Date & November 2026\\
+\bottomrule
+\end{tabular}
+\caption{Lab environment configuration}
+\end{table}
+
+\section{Tools Used}
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}p{4.2cm}p{2cm}p{7.5cm}@{}}
+\toprule
+\textbf{Tool} & \textbf{Version} & \textbf{Purpose}\\
+\midrule
+Cisco Packet Tracer & 9.0 & Topology design, device configuration and simulation\\
+Cisco IOS CLI & 15.1 / 16.3 & Configuration and verification (\texttt{show} commands)\\
+Syslog service (SRV-MON) & PT & Centralised log collection\\
+\bottomrule
+\end{tabular}
+\caption{Tools used in the project}
+\end{table}
+
+\section{Methodology}
+The project followed these phases:
+\begin{enumerate}
+\item \textbf{Design} --- Scenario definition, IP addressing plan and technology selection.
+\item \textbf{Implementation} --- Incremental configuration, one technology at a time, in the order of the report.
+\item \textbf{Verification} --- Each feature checked with \texttt{show} commands and connectivity tests before moving on.
+\item \textbf{Documentation} --- Evidence collection, limitations and this report.
+\end{enumerate}
+
+% ---------- 3 ----------
+\chapter{Network Design}
+\section{Scenario}
+TechHuelva S.L. is an IT services company. The headquarters in Huelva hosts the servers and the core network. The Sevilla branch has about 20 employees who need access to central resources. Traffic between sites must travel encrypted, and the network team needs centralised monitoring and access control between departments.
+
+\section{Topology}
+\evidence[1.0]{docs/network-topology.png}{Full network topology in Packet Tracer}{fig:topology}
+
+\section{Addressing Plan}
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Segment} & \textbf{Network} & \textbf{Gateway} & \textbf{Site}\\
+\midrule
+VLAN 10 --- IT & 10.0.10.0/24 & 10.0.10.254 (HSRP) & HQ\\
+VLAN 20 --- HR (RRHH) & 10.0.20.0/24 & 10.0.20.254 (HSRP) & HQ\\
+VLAN 99 --- Management & 10.0.99.0/24 & 10.0.99.254 (HSRP) & HQ\\
+VLAN 100 --- Servers & 10.0.100.0/24 & 10.0.100.254 (HSRP) & HQ\\
+DMZ & 10.0.50.0/24 & 10.0.50.1 (routed port) & HQ\\
+VLAN 30 --- Sales & 10.0.30.0/24 & 10.0.30.1 & Branch\\
+VLAN 40 --- Administration & 10.0.40.0/24 & 10.0.40.1 & Branch\\
+SW-CORE $\leftrightarrow$ R-HUE & 10.0.0.0/30 & .1 / .2 & HQ\\
+R-HUE $\leftrightarrow$ R-SEV (serial WAN) & 10.0.0.4/30 & .5 / .6 & WAN\\
+R-HUE $\leftrightarrow$ Internet segment & 200.0.0.0/30 & .1 / .2 & Simulated Internet\\
+\bottomrule
+\end{tabular}
+\caption{Addressing plan}
+\end{table}
+OSPF router IDs are set manually: R-HUE 1.1.1.1, R-SEV 2.2.2.2 and SW-CORE 3.3.3.3.
+
+\section{Design Decisions}
+\begin{itemize}
+\item \textbf{Layer~3 core switch instead of router-on-a-stick.} Inter-VLAN routing is done in hardware on SW-CORE, which avoids a single uplink carrying all inter-VLAN traffic and reduces the load on the border router.
+\item \textbf{DMZ behind a routed port.} The DMZ is a separate layer~3 subnet on a dedicated routed port of SW-CORE, with its filtering ACL applied on that port.
+\item \textbf{Multi-area OSPF.} Area~0 covers the headquarters and the WAN link; area~1 covers the branch LANs, so the branch topology stays in its own area and changes there do not trigger recalculation in the backbone.
+\item \textbf{Serial WAN link.} Packet Tracer's cloud device did not forward traffic reliably, so the WAN is a direct serial link between the border routers.
+\end{itemize}
+
+% ---------- 4 ----------
+\chapter{Implementation and Verification}
+\section{Verification Summary}
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}r p{3.6cm} p{6.2cm} l@{}}
+\toprule
+\textbf{\#} & \textbf{Feature} & \textbf{Result} & \textbf{Status}\\
+\midrule
+1 & VLANs and trunks & Departmental segmentation active on all switches & \stok\\
+2 & EtherChannel & Po1 and Po2 up (static mode) & \stok\\
+3 & Rapid PVST+ & SW-CORE root for all VLANs & \stok\\
+4 & HSRP & Configured on a single member & \stpart\\
+5 & Multi-area OSPF & Adjacencies full, inter-area routes learned & \stok\\
+6 & IPsec site-to-site & IKE phase 1 and 2 up, traffic encrypted & \stok\\
+7 & NAT/PAT & HQ and branch hosts translated to 200.0.0.1 & \stok\\
+8 & ACL segmentation & Blocked and permitted flows behave as designed & \stok\\
+9 & DMZ & Reachable from the LAN, blocked towards the LAN & \stok\\
+10 & QoS on WAN & Policy applied, no priority traffic generated & \stpart\\
+11 & Syslog & Messages received on SRV-MON (SW-CORE shown) & \stok\\
+12 & SNMP & Configured, cannot be observed in PT & \stlim\\
+\bottomrule
+\end{tabular}
+\caption{Verification summary}
+\end{table}
+
+\section*{Phase 1 --- Switching and Routing}
+\addcontentsline{toc}{section}{Phase 1 --- Switching and Routing}
+
+\section{VLANs and Trunks}
+Four VLANs are defined at headquarters (10 IT, 20 HR, 99 management, 100 servers) and two at the branch (30 sales, 40 administration). Access ports are statically assigned and the inter-switch links are 802.1Q trunks that only allow the VLANs they need. Management addresses 10.0.99.2--5 are assigned to the access and distribution switches.
+
+\begin{lstlisting}
+SW-ACC1>show vlan brief
+VLAN Name     Status    Ports
+10   IT       active    Fa0/1
+20   RRHH     active    Fa0/2
+99   MGMT     active
+
+SW-ACC1>show interfaces trunk
+Port   Mode  Encapsulation  Status    Native vlan
+Fa0/24 on    802.1q         trunking  1
+Port   Vlans allowed on trunk
+Fa0/24 10,20,99
+\end{lstlisting}
+Output excerpts from SW-ACC1 (unused ports and VLANs omitted).
+
+\section{EtherChannel}
+SW-CORE connects to each distribution switch with two Gigabit links bundled into Port-channel~1 (SW-DIST1) and Port-channel~2 (SW-DIST2). The bundles are formed with static mode \texttt{on}. LACP was the intended protocol, but Packet Tracer kept the member ports suspended between the 3650 and the 2960 even with consistent configuration on both sides (see Chapter~5).
+\evidence[0.6]{phase1-switching-routing/evidence/etherchannel-summary.png}{\texttt{show etherchannel summary}: Po1 and Po2 in use (\texttt{SU}), members bundled (\texttt{P})}{fig:etherchannel}
+
+\section{Spanning Tree}
+Rapid PVST+ is enabled on every switch. SW-CORE is the root bridge for VLANs 10, 20, 99 and 100 (priority 24576), with SW-DIST1 as secondary root for VLANs 10 and 20 and SW-DIST2 for VLANs 99 and 100. Fixing the root by configuration, instead of leaving it to MAC address election, keeps the topology predictable.
+\evidence[0.65]{phase1-switching-routing/evidence/spanning-tree-vlan10.png}{\texttt{show spanning-tree vlan 10}: SW-CORE is the root bridge (RSTP)}{fig:stp}
+
+\section{HSRP}
+SW-CORE provides a virtual gateway (.254) for VLANs 10, 20, 99 and 100 with priority 110 and preemption. Only one layer~3 switch exists in the core, so the group has an active router and no standby: the configuration is demonstrated, but it does not yet provide gateway redundancy.
+\evidence{phase1-switching-routing/evidence/hsrp-standby-brief.png}{\texttt{show standby brief}: active state in the four groups}{fig:hsrp}
+
+\section{Multi-Area OSPF}
+OSPF process~1 runs with SW-CORE, R-HUE and the WAN link in area~0, and the branch LANs in area~1. R-SEV has interfaces in both areas and is therefore the Area Border Router (ABR). R-HUE originates a default route towards the simulated Internet, and user-facing interfaces are passive to avoid unnecessary adjacencies.
+\evidence{phase1-switching-routing/evidence/swcore-ospf-neighbor.png}{SW-CORE: OSPF neighbour 1.1.1.1 in state FULL}{fig:ospf-core}
+\evidence{phase1-switching-routing/evidence/rhue-ospf-neighbor.png}{R-HUE: neighbours 3.3.3.3 (SW-CORE) and 2.2.2.2 (R-SEV) in state FULL}{fig:ospf-rhue}
+\evidence[0.65]{phase1-switching-routing/evidence/swcore-ip-route.png}{SW-CORE routing table: inter-area (\texttt{O IA}) routes to the branch networks}{fig:route}
+
+\section*{Phase 2 --- WAN and Security}
+\addcontentsline{toc}{section}{Phase 2 --- WAN and Security}
+
+\section{IPsec Site-to-Site VPN}
+An IKEv1 site-to-site tunnel protects traffic between R-HUE and R-SEV over the serial WAN link.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}p{4.5cm}p{9cm}@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value}\\
+\midrule
+IKE phase 1 & AES (128-bit), SHA-1, pre-shared key, DH group 2, lifetime 86400 s\\
+IKE phase 2 & Transform set \texttt{esp-aes esp-sha-hmac}, tunnel mode\\
+Peers & 10.0.0.5 (R-HUE) and 10.0.0.6 (R-SEV)\\
+Interesting traffic & ACL 100, applied through crypto map \texttt{CMAP} on \texttt{Serial0/0/0}\\
+\bottomrule
+\end{tabular}
+\caption{IPsec parameters}
+\end{table}
+
+\textbf{Platform note.} The Cisco 4331 and 2911 models in Packet Tracer 9.0 did not accept the \texttt{crypto isakmp} commands. The 1941 accepted them after activating the \texttt{securityk9} licence (\texttt{license boot module c1900 technology-package securityk9}) and reloading, so the border routers use that model.
+
+\evidence{phase2-wan-security/evidence/ipsec-isakmp-sa.png}{\texttt{show crypto isakmp sa}: phase 1 in \texttt{QM\_IDLE}, status \texttt{ACTIVE}}{fig:isakmp}
+\evidence[0.65]{phase2-wan-security/evidence/ipsec-sa-detail.png}{\texttt{show crypto ipsec sa}: packets encrypted and decrypted, ESP-AES with SHA-HMAC}{fig:ipsec}
+
+During testing, phase 1 remained up while data traffic between the routers stopped, which points to desynchronised phase 2 security associations. Removing and re-applying the crypto map on both routers restored the tunnel. ISAKMP keepalives would detect this condition in production.
+
+\section{NAT/PAT}
+R-HUE translates internal addresses to its address on the Internet-facing interface (200.0.0.1) with PAT. An extended ACL excludes traffic between the two sites, so IPsec traffic is not translated.
+\begin{lstlisting}
+access-list 101 deny ip 10.0.0.0 0.0.255.255 10.0.0.0 0.0.255.255
+access-list 101 permit ip 10.0.0.0 0.0.255.255 any
+ip nat inside source list 101 interface GigabitEthernet0/1 overload
+\end{lstlisting}
+\evidence{phase2-wan-security/evidence/nat-translations.png}{\texttt{show ip nat translations}: PC-IT (10.0.10.10) and PC-VEN (10.0.30.10) translated to 200.0.0.1}{fig:nat-trans}
+\evidence[0.6]{phase2-wan-security/evidence/nat-statistics.png}{\texttt{show ip nat statistics}: inside \texttt{Gi0/0}, outside \texttt{Gi0/1}, dynamic translations}{fig:nat-stats}
+\evidence[0.8]{phase2-wan-security/evidence/browser-nat-internet.png}{PC-IT reaching the simulated Internet web server at http://200.0.0.2}{fig:browser}
+\evidence[0.7]{phase2-wan-security/evidence/tracert-pc-it-to-internet.png}{Path from PC-IT to 200.0.0.2: SW-CORE, R-HUE, server}{fig:tracert}
+
+\section{Access Control and DMZ}
+Three ACLs enforce the access policy on SW-CORE:
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}p{4.3cm}p{3.5cm}p{5.5cm}@{}}
+\toprule
+\textbf{ACL} & \textbf{Applied on} & \textbf{Policy}\\
+\midrule
+\texttt{BLOCK\_RRHH\_TO\_SERVERS} & VLAN 20, inbound & HR cannot reach the servers VLAN\\
+\texttt{BLOCK\_BRANCH} & \texttt{Gi1/0/1}, inbound & Branch reaches the servers only, not IT or HR\\
+\texttt{DMZ\_POLICY} & \texttt{Gi1/0/6}, inbound & DMZ cannot initiate connections to the LAN\\
+\bottomrule
+\end{tabular}
+\caption{Access control policy}
+\end{table}
+The ACLs are stateless, so return traffic is allowed explicitly with \texttt{permit icmp \ldots{} echo-reply} and \texttt{permit tcp \ldots{} established} before the \texttt{deny} rules. Without these entries, the replies from the DMZ server to a LAN client were dropped and the LAN could not reach the DMZ.
+
+\begin{figure}[H]\centering
+\begin{subfigure}[t]{0.48\linewidth}\centering
+\raisebox{-\height}{\evimg[1.0]{phase2-wan-security/evidence/ping-central-to-branch.png}}
+\caption{Permitted: PC-IT to PC-VEN (headquarters to branch, through the tunnel)}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\linewidth}\centering
+\raisebox{-\height}{\evimg[1.0]{phase2-wan-security/evidence/ping-branch-to-servers.png}}
+\caption{Permitted: PC-VEN to the servers VLAN}
+\end{subfigure}
+\par\medskip
+\begin{subfigure}[t]{0.48\linewidth}\centering
+\raisebox{-\height}{\evimg[1.0]{phase2-wan-security/evidence/ping-it-to-dmz.png}}
+\caption{Permitted: PC-IT to SRV-WEB in the DMZ}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\linewidth}\centering
+\raisebox{-\height}{\evimg[1.0]{phase2-wan-security/evidence/ping-rrhh-to-servers-blocked.png}}
+\caption{Blocked: PC-RRHH to the servers VLAN}
+\end{subfigure}
+\par\medskip
+\begin{subfigure}[t]{0.48\linewidth}\centering
+\raisebox{-\height}{\evimg[1.0]{phase2-wan-security/evidence/ping-dmz-to-it-blocked.png}}
+\caption{Blocked: SRV-WEB (DMZ) to PC-IT}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\linewidth}\centering
+\raisebox{-\height}{\evimg[1.0]{phase2-wan-security/evidence/ping-branch-to-it-blocked.png}}
+\caption{Blocked: PC-VEN to PC-IT}
+\end{subfigure}
+\caption{Connectivity tests: (a)--(c) permitted flows, (d)--(f) blocked flows}\label{fig:conn}
+\end{figure}
+\evidence[0.7]{phase2-wan-security/evidence/acl-list.png}{\texttt{show ip access-lists}: hit counters on the deny rules and on the return-traffic permits}{fig:acl}
+
+\section{QoS on the WAN Link}
+A policy on the serial link gives strict priority and 512~kbit/s to traffic marked DSCP EF (the standard marking for voice) and fair queueing to everything else. The serial interface bandwidth is 1544~kbit/s (default value), so the priority class is bounded and cannot starve other traffic.
+\begin{lstlisting}
+class-map match-all VOIP
+ match ip dscp ef
+policy-map QOS_WAN
+ class VOIP
+  priority 512
+ class class-default
+  fair-queue
+interface Serial0/0/0
+ service-policy output QOS_WAN
+\end{lstlisting}
+\evidence[0.65]{phase2-wan-security/evidence/qos-policy-serial.png}{\texttt{show policy-map interface Serial0/0/0}: priority class VOIP and default class}{fig:qos}
+No voice traffic was generated, so the \texttt{VOIP} class counters remain at zero. The policy is applied and active, but its prioritisation has not been demonstrated.
+
+\section{Logging and Monitoring}
+The network devices are configured to send Syslog messages to SRV-MON (10.0.100.20), and SNMP read-only communities are configured on them. The capture below shows the messages received from SW-CORE (link, OSPF adjacency and HSRP state changes). Messages from R-HUE, R-SEV and SW-ACC1 were also observed during configuration but are not part of this capture.
+
+Packet Tracer does not provide an SNMP manager, so SNMP was verified only as configuration (\texttt{show running-config | include snmp}).
+\evidence{phase2-wan-security/evidence/syslog-srv-mon.png}{Syslog service on SRV-MON receiving messages from SW-CORE}{fig:syslog}
+
+% ---------- 5 ----------
+\chapter{Limitations and Future Work}
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}p{3.1cm}p{3.15cm}p{7.15cm}@{}}
+\toprule
+\textbf{Item} & \textbf{Status} & \textbf{Detail and production equivalent}\\
+\midrule
+LACP & \stlim & The EtherChannels use static mode \texttt{on} because LACP did not bundle between the 3650 and the 2960 in Packet Tracer. In production LACP (IEEE 802.3ad) is preferred because it detects misconfigured or failed members.\\
+\addlinespace
+STP workaround & \stlim & Spanning tree reported the member ports of SW-CORE separately until BPDU filtering was set on them. This is a simulator workaround and should not be used on real links.\\
+\addlinespace
+SNMP & \stlim & Configured but not observable. The default community \texttt{public} is weak; production should use SNMPv3 with authentication and encryption.\\
+\addlinespace
+ACL behaviour in PT & \stlim & On SVIs, ACLs sometimes did not filter until the \texttt{access-group} was removed and applied again, and \texttt{show ip interface} did not always reflect them. Results were confirmed with ping tests and hit counters.\\
+\addlinespace
+NAT in PT & \stlim & Packet Tracer translated branch traffic although the serial interface had no \texttt{ip nat inside}. A real router would require it.\\
+\addlinespace
+Stateless ACLs & \stfut & Return traffic is allowed with \texttt{established} and \texttt{echo-reply} rules, which are easy to spoof. A stateful firewall (zone-based firewall or ASA) would replace them.\\
+\addlinespace
+HSRP redundancy & \stpart & One layer 3 switch only. A second core switch would provide a real standby.\\
+\addlinespace
+Border router SPOF & \stfut & R-HUE is a single point of failure for the Internet, DMZ and VPN. A second border router with GLBP or HSRP and a second WAN link would remove it.\\
+\addlinespace
+IPsec hardening & \stfut & The interesting-traffic ACL is broad (10.0.0.0/16 on both sides) and ISAKMP keepalives are not enabled. Production would use exact subnets, IKEv2, AES-256, SHA-256 and DH group 14 or higher.\\
+\addlinespace
+Device hardening & \stfut & No SSH, banners, enable secrets or session timeouts were configured. These would follow the Cisco hardening guidelines on every device.\\
+\addlinespace
+QoS validation & \stpart & Needs generated voice traffic (DSCP EF) to show the priority class working.\\
+\bottomrule
+\end{tabular}
+\caption{Limitations and future work}
+\end{table}
+
+% ---------- 6 ----------
+\chapter{Conclusions}
+The network meets the design goals: segmented departmental VLANs, resilient layer~2 uplinks, multi-area routing, an encrypted tunnel between sites, controlled access between zones including a DMZ, Internet access through PAT and centralised logging.
+
+The most relevant results are:
+\begin{itemize}
+\item Multi-area OSPF with R-SEV as ABR and full connectivity between the sites.
+\item An IPsec tunnel with phase 1 and phase 2 established and traffic encrypted in both directions.
+\item Access policy verified in both directions: permitted flows work and blocked flows fail, with matching ACL counters.
+\item Limitations that come from the simulator are documented separately from real results, together with the production equivalent.
+\end{itemize}
+The main gaps for a production network are stateful filtering, redundancy at the border and in the core, and device hardening.
+
+% ---------- Appendix ----------
+\appendix
+\chapter{Configuration Excerpts}
+Excerpts of the relevant configuration. The pre-shared key is replaced by a placeholder.
+
+\section{R-HUE}
+\begin{lstlisting}
+hostname R-HUE
+interface GigabitEthernet0/0
+ ip address 10.0.0.2 255.255.255.252
+ ip nat inside
+interface GigabitEthernet0/1
+ ip address 200.0.0.1 255.255.255.252
+ ip nat outside
+interface Serial0/0/0
+ ip address 10.0.0.5 255.255.255.252
+ clock rate 64000
+ crypto map CMAP
+ service-policy output QOS_WAN
+router ospf 1
+ router-id 1.1.1.1
+ network 10.0.0.0 0.0.0.3 area 0
+ network 10.0.0.4 0.0.0.3 area 0
+ default-information originate
+ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/1
+crypto isakmp policy 10
+ encryption aes
+ hash sha
+ authentication pre-share
+ group 2
+ lifetime 86400
+crypto isakmp key <PRE-SHARED-KEY> address 10.0.0.6
+crypto ipsec transform-set TSET esp-aes esp-sha-hmac
+access-list 100 permit ip 10.0.0.0 0.0.255.255 10.0.0.0 0.0.255.255
+crypto map CMAP 10 ipsec-isakmp
+ set peer 10.0.0.6
+ set transform-set TSET
+ match address 100
+access-list 101 deny ip 10.0.0.0 0.0.255.255 10.0.0.0 0.0.255.255
+access-list 101 permit ip 10.0.0.0 0.0.255.255 any
+ip nat inside source list 101 interface GigabitEthernet0/1 overload
+class-map match-all VOIP
+ match ip dscp ef
+policy-map QOS_WAN
+ class VOIP
+  priority 512
+ class class-default
+  fair-queue
+logging host 10.0.100.20
+snmp-server community public RO
+\end{lstlisting}
+
+\section{R-SEV}
+\begin{lstlisting}
+hostname R-SEV
+interface GigabitEthernet0/0.30
+ encapsulation dot1Q 30
+ ip address 10.0.30.1 255.255.255.0
+interface GigabitEthernet0/0.40
+ encapsulation dot1Q 40
+ ip address 10.0.40.1 255.255.255.0
+interface Serial0/0/0
+ ip address 10.0.0.6 255.255.255.252
+ crypto map CMAP
+ service-policy output QOS_WAN
+router ospf 1
+ router-id 2.2.2.2
+ network 10.0.0.4 0.0.0.3 area 0
+ network 10.0.30.0 0.0.0.255 area 1
+ network 10.0.40.0 0.0.0.255 area 1
+crypto isakmp policy 10
+ encryption aes
+ hash sha
+ authentication pre-share
+ group 2
+ lifetime 86400
+crypto isakmp key <PRE-SHARED-KEY> address 10.0.0.5
+crypto ipsec transform-set TSET esp-aes esp-sha-hmac
+access-list 100 permit ip 10.0.0.0 0.0.255.255 10.0.0.0 0.0.255.255
+crypto map CMAP 10 ipsec-isakmp
+ set peer 10.0.0.5
+ set transform-set TSET
+ match address 100
+logging host 10.0.100.20
+snmp-server community public RO
+\end{lstlisting}
+
+\section{SW-CORE}
+\begin{lstlisting}
+hostname SW-CORE
+ip routing
+spanning-tree mode rapid-pvst
+spanning-tree vlan 10,20,99-100 priority 24576
+interface Port-channel1
+ switchport trunk allowed vlan 10,20,99-100
+ switchport mode trunk
+interface Port-channel2
+ switchport trunk allowed vlan 10,20,99-100
+ switchport mode trunk
+interface range GigabitEthernet1/0/2-3
+ switchport mode trunk
+ channel-group 1 mode on
+interface range GigabitEthernet1/0/4-5
+ switchport mode trunk
+ channel-group 2 mode on
+interface GigabitEthernet1/0/1
+ no switchport
+ ip address 10.0.0.1 255.255.255.252
+ ip access-group BLOCK_BRANCH in
+interface GigabitEthernet1/0/6
+ no switchport
+ ip address 10.0.50.1 255.255.255.0
+ ip access-group DMZ_POLICY in
+interface Vlan10
+ ip address 10.0.10.1 255.255.255.0
+ standby 10 ip 10.0.10.254
+ standby 10 priority 110
+ standby 10 preempt
+interface Vlan20
+ ip address 10.0.20.1 255.255.255.0
+ ip access-group BLOCK_RRHH_TO_SERVERS in
+ standby 20 ip 10.0.20.254
+ standby 20 priority 110
+ standby 20 preempt
+router ospf 1
+ router-id 3.3.3.3
+ passive-interface Vlan10
+ passive-interface Vlan20
+ passive-interface Vlan99
+ passive-interface Vlan100
+ passive-interface GigabitEthernet1/0/6
+ network 10.0.0.0 0.0.0.3 area 0
+ network 10.0.10.0 0.0.0.255 area 0
+ network 10.0.20.0 0.0.0.255 area 0
+ network 10.0.50.0 0.0.0.255 area 0
+ network 10.0.99.0 0.0.0.255 area 0
+ network 10.0.100.0 0.0.0.255 area 0
+ip route 0.0.0.0 0.0.0.0 10.0.0.2
+ip access-list extended BLOCK_RRHH_TO_SERVERS
+ deny ip 10.0.20.0 0.0.0.255 10.0.100.0 0.0.0.255
+ permit ip any any
+ip access-list extended DMZ_POLICY
+ permit icmp 10.0.50.0 0.0.0.255 any echo-reply
+ permit tcp 10.0.50.0 0.0.0.255 any established
+ deny ip 10.0.50.0 0.0.0.255 10.0.10.0 0.0.0.255
+ deny ip 10.0.50.0 0.0.0.255 10.0.20.0 0.0.0.255
+ deny ip 10.0.50.0 0.0.0.255 10.0.99.0 0.0.0.255
+ deny ip 10.0.50.0 0.0.0.255 10.0.100.0 0.0.0.255
+ permit ip any any
+ip access-list extended BLOCK_BRANCH
+ permit icmp 10.0.30.0 0.0.0.255 any echo-reply
+ permit icmp 10.0.40.0 0.0.0.255 any echo-reply
+ permit tcp 10.0.30.0 0.0.0.255 any established
+ permit tcp 10.0.40.0 0.0.0.255 any established
+ permit ip 10.0.30.0 0.0.0.255 10.0.100.0 0.0.0.255
+ permit ip 10.0.40.0 0.0.0.255 10.0.100.0 0.0.0.255
+ deny ip 10.0.30.0 0.0.0.255 10.0.10.0 0.0.0.255
+ deny ip 10.0.30.0 0.0.0.255 10.0.20.0 0.0.0.255
+ deny ip 10.0.40.0 0.0.0.255 10.0.10.0 0.0.0.255
+ deny ip 10.0.40.0 0.0.0.255 10.0.20.0 0.0.0.255
+ permit ip any any
+logging host 10.0.100.20
+snmp-server community public RO
+\end{lstlisting}
+
+\end{document}
